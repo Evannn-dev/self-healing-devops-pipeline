@@ -48,6 +48,7 @@ HEAL_STATE = os.path.join(STATE_DIR, "heal.json")
 _LOCK = threading.Lock()
 _ACTIONS: dict[tuple[str, str], int] = {}
 _ACTION_TIMES: deque[float] = deque()
+_HISTORY: deque[dict] = deque(maxlen=100)
 _SNAPSHOT: dict = {"healthy": None, "last_check": None, "detail": "starting"}
 _LAST_ACTION_TS = 0.0
 _NEXT_ALLOWED_TS = 0.0
@@ -91,16 +92,32 @@ def prune_window(now: float) -> None:
 
 
 def record_action(action: str, result: str, message: str) -> None:
+    entry = {
+        "ts": time.time(),
+        "at": now_iso(),
+        "action": action,
+        "result": result,
+        "message": message,
+    }
     with _LOCK:
         key = (action, result)
         _ACTIONS[key] = _ACTIONS.get(key, 0) + 1
+        _HISTORY.appendleft(entry)
     log(f"{action}/{result}: {message}")
 
 
 def persist_action_times() -> None:
     write_json(
         HEAL_STATE,
-        {"action_times": list(_ACTION_TIMES), "updated_at": now_iso()},
+        {
+            "action_times": list(_ACTION_TIMES),
+            "history": list(_HISTORY)[:50],
+            "actions": {
+                f"{action}|{result}": count
+                for (action, result), count in _ACTIONS.items()
+            },
+            "updated_at": now_iso(),
+        },
     )
 
 
@@ -425,6 +442,8 @@ class Handler(BaseHTTPRequestHandler):
                         for (action, result), count in _ACTIONS.items()
                     },
                     "actions_in_window": len(_ACTION_TIMES),
+                    "history": list(_HISTORY),
+                    "deploy": read_json(DEPLOY_STATE, {}),
                     "config": {
                         "poll_seconds": POLL_SECONDS,
                         "grace_seconds": UNHEALTHY_GRACE_SECONDS,
@@ -470,7 +489,17 @@ def load_state() -> None:
     state = read_json(HEAL_STATE, {})
     times = state.get("action_times", [])
     _ACTION_TIMES = deque(float(t) for t in times if isinstance(t, (int, float)))
-    log(f"loaded {len(_ACTION_TIMES)} previous remediation timestamps")
+    for entry in reversed(state.get("history", [])):
+        if isinstance(entry, dict):
+            _HISTORY.appendleft(entry)
+    for key, count in state.get("actions", {}).items():
+        if "|" in key and isinstance(count, (int, float)):
+            action, result = key.split("|", 1)
+            _ACTIONS[(action, result)] = int(count)
+    log(
+        f"loaded {len(_ACTION_TIMES)} previous remediation timestamps "
+        f"and {len(_HISTORY)} history entries"
+    )
 
 
 def main() -> None:

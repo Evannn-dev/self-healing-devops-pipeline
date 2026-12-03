@@ -59,6 +59,21 @@ echo "==> healer status"
 curl -fsS "${HEALER_URL}/status" || true
 echo
 
+echo "==> verifying dashboard and API proxies"
+for _ in $(seq 1 30); do
+  if curl -fsS --max-time 2 http://127.0.0.1:8080/healthz >/dev/null 2>&1; then
+    break
+  fi
+  sleep 1
+done
+curl -fsS http://127.0.0.1:8080/ | grep -q "Self-Healing Control Room"
+curl -fsS http://127.0.0.1:8080/api/healer/healthz | grep -q '"status": "ok"'
+curl -fsS http://127.0.0.1:8080/api/prometheus/-/ready | grep -q "Prometheus"
+curl -fsS -X POST http://127.0.0.1:8080/api/chaos \
+  -H 'Content-Type: application/json' \
+  -d '{"mode":"healthy"}' | grep -q '"mode":"healthy"'
+echo "==> dashboard and proxies healthy"
+
 echo "==> scenario 1: readiness failure -> healer restart"
 chaos unready
 wait_ready 240

@@ -117,6 +117,31 @@ services:
     networks:
       - selfheal
 
+  dashboard:
+    build:
+      context: ./dashboard
+    image: selfheal-demo/dashboard:local
+    container_name: selfheal-demo-dashboard-1
+    restart: unless-stopped
+    environment:
+      # Injected server-side by nginx so the browser never sees the token.
+      CHAOS_TOKEN: ${CHAOS_TOKEN:-let-me-heal}
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:8080:80"
+    depends_on:
+      - app
+      - prometheus
+      - alertmanager
+      - healer
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    networks:
+      - selfheal
+
 volumes:
   prometheus-data:
   alertmanager-data:

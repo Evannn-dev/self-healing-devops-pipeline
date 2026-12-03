@@ -2,7 +2,7 @@ SHELL := /bin/bash
 COMPOSE := docker compose -p selfheal-demo
 IMAGE ?= ghcr.io/evannn-dev/self-healing-devops-pipeline:local
 
-.PHONY: help up down down-v restart ps logs test lint deploy rollback smoke e2e chaos heal-demo
+.PHONY: help up down down-v restart ps logs test lint deploy rollback smoke e2e chaos heal-demo dashboard
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -48,3 +48,8 @@ chaos: ## Inject a fault: make chaos MODE=unready
 
 heal-demo: chaos ## Break readiness and watch the healer fix it
 	@echo "Watch: docker compose -p selfheal-demo logs -f healer"
+
+dashboard: ## Open the live monitoring dashboard
+	@open http://127.0.0.1:8080 >/dev/null 2>&1 || \
+		xdg-open http://127.0.0.1:8080 >/dev/null 2>&1 || \
+		echo "Open http://127.0.0.1:8080"

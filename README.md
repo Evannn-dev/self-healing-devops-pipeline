@@ -42,7 +42,12 @@ flowchart LR
         healer -->|docker restart| app
         healer -->|docker compose rollback| app
         graf[Grafana]
+        ui[Control Room :8080]
         prom --> graf
+        prom --> ui
+        am --> ui
+        healer --> ui
+        ui -->|chaos proxy| app
     end
 ```
 
@@ -51,6 +56,7 @@ Services started by `docker compose up`:
 | Service | Port (localhost) | Purpose |
 | --- | --- | --- |
 | `app` | 8000 | Demo FastAPI service with `/docs` |
+| `dashboard` | 8080 | Custom live Control Room (status, charts, alerts, chaos) |
 | `prometheus` | 9090 | Metrics, alert rules |
 | `alertmanager` | 9093 | Routes firing alerts to the healer |
 | `grafana` | 3000 | Dashboard, provisioned automatically |
@@ -67,6 +73,7 @@ make up            # builds images, starts the stack, runs the health gate
 
 Then:
 
+- Dashboard: <http://127.0.0.1:8080>
 - App + Swagger UI: <http://127.0.0.1:8000/docs>
 - Grafana: <http://127.0.0.1:3000> (`admin` / value of `GRAFANA_ADMIN_PASSWORD`)
 - Prometheus: <http://127.0.0.1:9090>
@@ -77,6 +84,28 @@ Check the stack:
 ```bash
 make ps
 curl -s localhost:8000/readyz
+```
+
+## Monitoring dashboard
+
+The **Control Room** at <http://127.0.0.1:8080> is a dependency-free dashboard
+served by nginx:
+
+- live application, healer, Prometheus and Alertmanager status badges
+- request rate, 5xx error ratio and p95 latency charts over the last 30 minutes
+- firing alerts pulled from Alertmanager
+- healing timeline (restarts, rollbacks, skips) with deploy state and healer tuning
+- one-click chaos: restore healthy, fail readiness, or crash the process
+
+nginx proxies Prometheus, Alertmanager and the healer under `/api/*`, so the
+browser never deals with CORS. The chaos token is injected server-side and never
+sent to the client. The dashboard binds to `127.0.0.1` like every other port
+unless you set `BIND_ADDR`; see the security notes before exposing it.
+
+![Self-Healing Control Room dashboard](docs/dashboard.jpeg)
+
+```bash
+make dashboard   # open http://127.0.0.1:8080
 ```
 
 ## Watch it heal itself
@@ -197,6 +226,8 @@ Copy `.env.example` to `.env`. Everything has a safe default.
 ```
 .
 ├── app/                      FastAPI service, Dockerfile, tests
+├── dashboard/                Custom Control Room UI (nginx + static assets)
+├── docs/                     Dashboard screenshot
 ├── healer/                   Self-healing watcher (stdlib Python + docker CLI)
 ├── monitoring/
 │   ├── prometheus/           scrape config + alert rules
@@ -222,6 +253,9 @@ Copy `.env.example` to `.env`. Everything has a safe default.
   of it and allow only `CONTAINERS`, `START`, `STOP`, `RESTART`, `POST`, or run
   the healer on a dedicated host.
 - The app runs as a non-root user in the container.
+- The dashboard's `/api/chaos` proxy is unauthenticated by design for the demo
+  and can crash the app. Keep it bound to `127.0.0.1`, or put auth/TLS in front
+  before exposing port 8080.
 - Published ports bind to `127.0.0.1` by default. Set `BIND_ADDR=0.0.0.0` behind
   a reverse proxy with TLS and firewall rules.
 - `NOTIFY_WEBHOOK` and `CHAOS_TOKEN` belong in `.env`, never in git (ignored).
@@ -239,6 +273,7 @@ Copy `.env.example` to `.env`. Everything has a safe default.
 | Rollback fails | `deploy/state/deploy.json` needs a non-empty `previous` (deploy twice) |
 | Ports already in use | Change published ports in `docker-compose.yml` or `BIND_ADDR` |
 | Healer cannot reach Docker | Set `DOCKER_SOCKET` (macOS: `$HOME/.docker/run/docker.sock`) |
+| Dashboard shows degraded | `docker compose -p selfheal-demo ps`; the proxy needs app, Prometheus, Alertmanager and healer running |
 | e2e logs | `deploy/state/e2e-logs.txt` |
 
 ## Teardown

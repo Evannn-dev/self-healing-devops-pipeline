@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Self-Healing Control Room</title>
+    <meta
+      name="description"
+      content="Live monitoring dashboard for the self-healing DevOps demo stack."
+    />
+    <link rel="stylesheet" href="/styles.css" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🩺</text></svg>"
+    />
+  </head>
+  <body>
+    <div class="aurora" aria-hidden="true"></div>
+
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none">
+            <path
+              d="M2 17h6l3-9 5 18 3-9h3l2-4 2 4h4"
+              stroke="currentColor"
+              stroke-width="2.4"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </span>
+        <div>
+          <h1>Self-Healing Control Room</h1>
+          <p>FastAPI · Docker Compose · Prometheus · Auto-remediation</p>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <span class="live" id="live">
+          <span class="dot" id="live-dot"></span>
+          <span id="live-text">connecting…</span>
+        </span>
+        <time id="clock" class="clock"></time>
+        <button id="refresh" class="btn" type="button">Refresh</button>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <section class="status-grid" aria-label="Service status">
+        <article class="card status-card" id="card-app">
+          <div class="card-top">
+            <span class="card-label">Application</span>
+            <span class="badge" id="app-badge">—</span>
+          </div>
+          <div class="big" id="app-state">checking…</div>
+          <div class="meta" id="app-meta">waiting for metrics</div>
+        </article>
+
+        <article class="card status-card" id="card-healer">
+          <div class="card-top">
+            <span class="card-label">Self-healer</span>
+            <span class="badge" id="healer-badge">—</span>
+          </div>
+          <div class="big" id="healer-state">checking…</div>
+          <div class="meta" id="healer-meta">waiting for healer</div>
+        </article>
+
+        <article class="card status-card" id="card-platform">
+          <div class="card-top">
+            <span class="card-label">Observability</span>
+            <span class="badge" id="platform-badge">—</span>
+          </div>
+          <div class="big" id="platform-state">checking…</div>
+          <div class="meta" id="platform-meta">Prometheus &amp; Alertmanager</div>
+        </article>
+
+        <article class="card status-card" id="card-alerts">
+          <div class="card-top">
+            <span class="card-label">Firing alerts</span>
+            <span class="badge" id="alerts-badge">—</span>
+          </div>
+          <div class="big" id="alerts-state">checking…</div>
+          <div class="meta" id="alerts-meta">from Alertmanager</div>
+        </article>
+      </section>
+
+      <section class="panel" aria-label="Service performance">
+        <div class="panel-head">
+          <h2>Service performance</h2>
+          <span class="hint">last 30 minutes</span>
+        </div>
+        <div class="metrics">
+          <article class="metric">
+            <header><span>Request rate</span><span class="metric-dot blue"></span></header>
+            <strong id="req-value">—</strong>
+            <svg id="req-chart" class="chart" role="img" aria-label="Request rate over time"></svg>
+            <footer id="req-foot">requests / second</footer>
+          </article>
+
+          <article class="metric">
+            <header><span>Error ratio</span><span class="metric-dot red"></span></header>
+            <strong id="err-value">—</strong>
+            <svg id="err-chart" class="chart" role="img" aria-label="5xx error ratio over time"></svg>
+            <footer id="err-foot">5xx / all requests</footer>
+          </article>
+
+          <article class="metric">
+            <header><span>p95 latency</span><span class="metric-dot amber"></span></header>
+            <strong id="p95-value">—</strong>
+            <svg id="p95-chart" class="chart" role="img" aria-label="p95 latency over time"></svg>
+            <footer id="p95-foot">95th percentile</footer>
+          </article>
+        </div>
+      </section>
+
+      <div class="two-col">
+        <section class="panel" aria-label="Firing alerts">
+          <div class="panel-head">
+            <h2>Firing alerts</h2>
+            <span class="pill" id="alert-count">0</span>
+          </div>
+          <div id="alerts-list" class="alerts-list" aria-live="polite">
+            <p class="empty">Loading alerts…</p>
+          </div>
+        </section>
+
+        <section class="panel" aria-label="Healing timeline">
+          <div class="panel-head">
+            <h2>Healing timeline</h2>
+            <span class="hint">newest first</span>
+          </div>
+          <ol id="timeline" class="timeline" aria-live="polite">
+            <li class="empty">No remediation events yet.</li>
+          </ol>
+        </section>
+      </div>
+
+      <div class="two-col">
+        <section class="panel" aria-label="Deployment state">
+          <div class="panel-head">
+            <h2>Deployment</h2>
+            <span class="hint" id="deploy-source">—</span>
+          </div>
+          <dl class="kv">
+            <div><dt>Current image</dt><dd id="deploy-current" class="mono">—</dd></div>
+            <div><dt>Previous image</dt><dd id="deploy-previous" class="mono">—</dd></div>
+            <div><dt>Updated</dt><dd id="deploy-updated">—</dd></div>
+            <div><dt>Container restarts</dt><dd id="deploy-restarts">—</dd></div>
+          </dl>
+          <div class="chips" id="healer-config"></div>
+        </section>
+
+        <section class="panel" aria-label="Fault injection">
+          <div class="panel-head">
+            <h2>Chaos controls</h2>
+            <span class="hint">safe demo actions</span>
+          </div>
+          <p class="muted">
+            Inject a fault and watch the stack heal itself. The healer will
+            restart the container or roll back if it cannot recover.
+          </p>
+          <div class="chaos-grid">
+            <button class="btn ok" type="button" data-chaos="healthy">
+              Restore healthy
+            </button>
+            <button class="btn warn" type="button" data-chaos="unready">
+              Fail readiness
+            </button>
+            <button class="btn danger" type="button" data-chaos="crash">
+              Crash process
+            </button>
+          </div>
+          <p class="fineprint">
+            The dashboard injects the chaos token server-side; it is never exposed
+            to the browser.
+          </p>
+        </section>
+      </div>
+    </main>
+
+    <footer class="footer">
+      <nav>
+        <a data-port="3000" data-path="/" target="_blank" rel="noreferrer">Grafana</a>
+        <a data-port="9090" data-path="/targets" target="_blank" rel="noreferrer">Prometheus</a>
+        <a data-port="9093" data-path="/" target="_blank" rel="noreferrer">Alertmanager</a>
+        <a data-port="8000" data-path="/docs" target="_blank" rel="noreferrer">API docs</a>
+      </nav>
+      <span>Auto-refresh every 5s · <span id="footer-status">booting</span></span>
+    </footer>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <script src="/app.js"></script>
+  </body>
+</html>
