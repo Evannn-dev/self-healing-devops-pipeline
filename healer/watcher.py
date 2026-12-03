@@ -303,6 +303,20 @@ def reconcile(reason: str = "poll") -> None:
             notify(f"`{CONTAINER}` recovered and is healthy again")
         return
 
+    # A container that is still inside its healthcheck start period is not
+    # failing yet. Pause the grace timer so slow boots are not killed.
+    if info["running"] and info["health"] == "starting":
+        _UNHEALTHY_SINCE = None
+        _SNAPSHOT.update(
+            {
+                "healthy": False,
+                "last_check": now_iso(),
+                "detail": "container is starting (grace timer paused)",
+                "container": info,
+            }
+        )
+        return
+
     _WAS_UNHEALTHY = True
     if _UNHEALTHY_SINCE is None:
         _UNHEALTHY_SINCE = now
