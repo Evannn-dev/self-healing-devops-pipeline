@@ -1,0 +1,73 @@
+groups:
+  - name: app-health
+    interval: 15s
+    rules:
+      - alert: AppDown
+        expr: up{job="app"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          service: app
+        annotations:
+          summary: "App is not scrapeable"
+          description: "Prometheus has failed to scrape {{ $labels.instance }} for 30s."
+
+      - alert: AppNotReady
+        expr: app_ready{job="app"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          service: app
+        annotations:
+          summary: "App reports not ready"
+          description: "Readiness probe has been failing for 30s on {{ $labels.instance }}. The healer will restart the container."
+
+      - alert: AppHighErrorRate
+        expr: |
+          sum(rate(http_requests_total{job="app",status=~"5.."}[2m]))
+            /
+          clamp_min(sum(rate(http_requests_total{job="app"}[2m])), 0.001) > 0.2
+        for: 2m
+        labels:
+          severity: warning
+          service: app
+        annotations:
+          summary: "App error rate above 20%"
+          description: "More than 20% of requests returned 5xx for 2 minutes."
+
+      - alert: AppLatencyHigh
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(http_request_duration_seconds_bucket{job="app"}[2m]))
+          ) > 1
+        for: 2m
+        labels:
+          severity: warning
+          service: app
+        annotations:
+          summary: "App p95 latency above 1s"
+          description: "95th percentile request latency has exceeded 1s for 2 minutes."
+
+  - name: healer-health
+    interval: 15s
+    rules:
+      - alert: HealerDown
+        expr: up{job="healer"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: healer
+        annotations:
+          summary: "Self-healer is down"
+          description: "Automatic remediation is not running. Manual action required."
+
+      - alert: HealerRolledBack
+        expr: increase(healer_actions_total{action="rollback",result="success"}[10m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+          service: healer
+        annotations:
+          summary: "Automatic rollback was triggered"
+          description: "The healer rolled the application back to the previous image."

@@ -1,0 +1,127 @@
+name: selfheal-demo
+
+services:
+  app:
+    build:
+      context: ./app
+    image: ${APP_IMAGE:-ghcr.io/evannn-dev/self-healing-devops-pipeline:latest}
+    container_name: selfheal-demo-app-1
+    restart: unless-stopped
+    environment:
+      APP_VERSION: ${APP_VERSION:-dev}
+      SERVICE_NAME: selfheal-demo
+      CHAOS_TOKEN: ${CHAOS_TOKEN:-let-me-heal}
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:8000:8000"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=2).status == 200 else 1)\"",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+    labels:
+      com.selfheal.service: app
+    networks:
+      - selfheal
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: selfheal-demo-prometheus-1
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --web.enable-lifecycle
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:9090:9090"
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    networks:
+      - selfheal
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: selfheal-demo-alertmanager-1
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:9093:9093"
+    volumes:
+      - ./monitoring/alertmanager:/etc/alertmanager:ro
+      - alertmanager-data:/alertmanager
+    networks:
+      - selfheal
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: selfheal-demo-grafana-1
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change-me}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:3000:3000"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    networks:
+      - selfheal
+
+  healer:
+    build:
+      context: ./healer
+    image: selfheal-demo/healer:local
+    container_name: selfheal-demo-healer-1
+    restart: unless-stopped
+    environment:
+      APP_CONTAINER: selfheal-demo-app-1
+      COMPOSE_FILE: /project/docker-compose.yml
+      PROJECT_DIR: /project
+      STATE_DIR: /state
+      POLL_SECONDS: ${HEALER_POLL_SECONDS:-10}
+      UNHEALTHY_GRACE_SECONDS: ${HEALER_GRACE_SECONDS:-30}
+      COOLDOWN_SECONDS: ${HEALER_COOLDOWN_SECONDS:-60}
+      MAX_ACTIONS: ${HEALER_MAX_ACTIONS:-3}
+      WINDOW_SECONDS: ${HEALER_WINDOW_SECONDS:-900}
+      NOTIFY_WEBHOOK: ${NOTIFY_WEBHOOK:-}
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:9101:9101"
+    volumes:
+      # The healer needs the Docker API to restart containers and recreate the
+      # app on rollback. On production hosts, prefer a socket proxy or a
+      # dedicated non-root user; see the Security notes in README.md.
+      # Docker Desktop on macOS uses ~/.docker/run/docker.sock instead.
+      - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+      - ./:/project:ro
+      - ./deploy/state:/state
+    depends_on:
+      - app
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9101/healthz >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    networks:
+      - selfheal
+
+volumes:
+  prometheus-data:
+  alertmanager-data:
+  grafana-data:
+
+networks:
+  selfheal:
+    name: selfheal-net

@@ -1,0 +1,19 @@
+# Local environment / secrets
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Runtime state produced by deploy.sh and the healer
+deploy/state/*.json
+deploy/state/*.txt
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
